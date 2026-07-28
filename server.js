@@ -47,14 +47,36 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// Mount a route module defensively — if requiring it throws (e.g. a
+// dependency wasn't installed on the deploy), the whole app must NOT go
+// down with it. Without this, one broken feature (like /api/upload if
+// `cloudinary` isn't installed) would crash every route, including
+// /api/auth/login, and the browser would misreport it as a CORS error
+// because the crashed function never got to send CORS headers.
+const safeUse = (path, loader) => {
+  try {
+    app.use(path, loader());
+  } catch (error) {
+    console.error(`Failed to load route "${path}":`, error.message);
+    app.use(path, (req, res) => {
+      res.status(503).json({
+        success: false,
+        message: `${path} is temporarily unavailable (server misconfiguration)`,
+      });
+    });
+  }
+};
+
 // API Routes
-app.use("/api/auth", require("./routes/authRoutes"));
-app.use("/api/services", require("./routes/serviceRoutes"));
-app.use("/api/portfolio", require("./routes/portfolioRoutes"));
-app.use("/api/blogs", require("./routes/blogRoutes"));
-app.use("/api/contact", require("./routes/contactRoutes"));
-// app.use('/api/plans', require('./routes/planRoutes'));
-app.use("/api/reviews", require("./routes/reviewRoutes"));
+safeUse("/api/auth", () => require("./routes/authRoutes"));
+safeUse("/api/services", () => require("./routes/serviceRoutes"));
+safeUse("/api/portfolio", () => require("./routes/portfolioRoutes"));
+safeUse("/api/products", () => require("./routes/productRoutes"));
+safeUse("/api/blogs", () => require("./routes/blogRoutes"));
+safeUse("/api/contact", () => require("./routes/contactRoutes"));
+// safeUse('/api/plans', () => require('./routes/planRoutes'));
+safeUse("/api/reviews", () => require("./routes/reviewRoutes"));
+safeUse("/api/upload", () => require("./routes/uploadRoutes"));
 
 // 404 handler
 app.use((req, res) => {
