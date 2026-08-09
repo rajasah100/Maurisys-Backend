@@ -22,9 +22,12 @@ app.use(
     origin: (origin, callback) => {
       // Allow requests with no origin (mobile apps, curl, Postman)
       if (!origin) return callback(null, true);
+      const { hostname } = new URL(origin);
       if (
         allowedOrigins.includes(origin) ||
-        /\.vercel\.app$/.test(new URL(origin).hostname)
+        hostname === "maurisys.com" ||
+        hostname.endsWith(".maurisys.com") ||
+        /\.vercel\.app$/.test(hostname)
       ) {
         return callback(null, true);
       }
