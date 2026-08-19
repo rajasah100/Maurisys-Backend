@@ -14,6 +14,6 @@ router
   .route('/:id')
   .get(getTeamMember)
   .put(protect, adminOnly, updateTeamMember)
-  .delete(protect, adminOnly, deleteTeamMember);
+  .delete(protect, adminOnly, deleteTeamMember); 
 
 module.exports = router;
