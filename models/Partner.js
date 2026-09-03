@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { attachAutoReindex } = require('../services/rag/autoReindex');
 
 const partnerSchema = new mongoose.Schema(
   {
@@ -28,5 +29,8 @@ const partnerSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Keep the chatbot's knowledge index in step with edits to this content.
+attachAutoReindex(partnerSchema, 'partner');
 
 module.exports = mongoose.model('Partner', partnerSchema);

@@ -30,6 +30,30 @@ const contactSchema = new mongoose.Schema(
       enum: ['new', 'read', 'replied', 'archived'],
       default: 'new',
     },
+    // Where the lead came from. Chatbot leads arrive with the requirements the
+    // visitor described, which is far richer than a blank contact form.
+    source: {
+      type: String,
+      enum: ['website', 'chatbot'],
+      default: 'website',
+    },
+    // Exactly what the assistant quoted, stored verbatim so the team can see
+    // what the visitor was told before they follow up — and so a disputed
+    // number can always be traced back.
+    quoteSnapshot: {
+      type: {
+        category: String,
+        label: String,
+        quantity: Number,
+        minTotal: Number,
+        maxTotal: Number,
+        formatted: String,
+        timeline: String,
+        appliedModifiers: [String],
+        quotedAt: Date,
+      },
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

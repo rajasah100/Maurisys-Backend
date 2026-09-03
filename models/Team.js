@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { attachAutoReindex } = require('../services/rag/autoReindex');
 
 const teamSchema = new mongoose.Schema(
   {
@@ -46,5 +47,8 @@ const teamSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Keep the chatbot's knowledge index in step with edits to this content.
+attachAutoReindex(teamSchema, 'team');
 
 module.exports = mongoose.model('Team', teamSchema);

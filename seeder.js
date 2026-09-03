@@ -1,4 +1,7 @@
 require('dotenv').config();
+// Seeding writes hundreds of rows; let the hooks stand down and run one full
+// rebuild afterwards (node scripts/reindex.js) instead of a re-index per model.
+process.env.DISABLE_AUTO_REINDEX = 'true';
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const Service = require('./models/Service');
@@ -212,7 +215,7 @@ const blogs = [
 const plans = [
   {
     name: 'Starter',
-    price: '₹999',
+    price: 'रु 999',
     period: 'per month',
     description: 'Perfect for small businesses just getting started.',
     features: [
@@ -231,7 +234,7 @@ const plans = [
   },
   {
     name: 'Growth',
-    price: '₹1999',
+    price: 'रु 1,999',
     period: 'per month',
     description: 'Ideal for growing businesses ready to scale.',
     features: [
@@ -251,7 +254,7 @@ const plans = [
   },
   {
     name: 'Enterprise',
-    price: '₹4999',
+    price: 'रु 4,999',
     period: 'per month',
     description: 'Comprehensive solution for established brands.',
     features: [

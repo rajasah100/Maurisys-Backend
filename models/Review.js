@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { attachAutoReindex } = require('../services/rag/autoReindex');
 
 const reviewSchema = new mongoose.Schema(
   {
@@ -57,5 +58,8 @@ const reviewSchema = new mongoose.Schema(
 );
 
 reviewSchema.index({ isApproved: 1, createdAt: -1 });
+
+// Keep the chatbot's knowledge index in step with edits to this content.
+attachAutoReindex(reviewSchema, 'review');
 
 module.exports = mongoose.model('Review', reviewSchema);

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const slugify = require('slugify');
+const { attachAutoReindex } = require('../services/rag/autoReindex');
 
 const productSchema = new mongoose.Schema(
   {
@@ -81,5 +82,8 @@ productSchema.pre('save', function (next) {
   }
   next();
 });
+
+// Keep the chatbot's knowledge index in step with edits to this content.
+attachAutoReindex(productSchema, 'product');
 
 module.exports = mongoose.model('Product', productSchema);

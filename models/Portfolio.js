@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const slugify = require('slugify');
+const { attachAutoReindex } = require('../services/rag/autoReindex');
 
 const portfolioSchema = new mongoose.Schema(
   {
@@ -58,5 +59,8 @@ portfolioSchema.pre('save', function (next) {
   }
   next();
 });
+
+// Keep the chatbot's knowledge index in step with edits to this content.
+attachAutoReindex(portfolioSchema, 'portfolio');
 
 module.exports = mongoose.model('Portfolio', portfolioSchema);

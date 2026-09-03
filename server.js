@@ -5,8 +5,13 @@ const dotenv = require("dotenv");
 
 dotenv.config();
 
-// Connect to MongoDB (cached connection for serverless)
-connectDB();
+// Connect to MongoDB (cached connection for serverless).
+// Fire-and-forget: mongoose buffers queries until the handshake resolves. The
+// catch is required — an unhandled rejection would take the process down, and
+// a DB outage should surface as a failing request, not a dead server.
+connectDB().catch((error) => {
+  console.error(`Database Error: ${error.message}`);
+});
 
 const app = express();
 
@@ -82,6 +87,8 @@ safeUse("/api/reviews", () => require("./routes/reviewRoutes"));
 safeUse("/api/upload", () => require("./routes/uploadRoutes"));
 safeUse("/api/team", () => require("./routes/teamRoutes"));
 safeUse("/api/partners", () => require("./routes/partnerRoutes"));
+safeUse("/api/chat", () => require("./routes/chatRoutes"));
+safeUse("/api/pricing", () => require("./routes/pricingRoutes"));
 
 // 404 handler
 app.use((req, res) => {
