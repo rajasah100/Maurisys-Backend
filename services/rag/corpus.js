@@ -85,14 +85,19 @@ const buildProducts = async () => {
 };
 
 const buildPortfolio = async () => {
-  const items = await Portfolio.find().lean();
-  return items.map((p) => ({
+  const items = await Portfolio.find().sort({ completedAt: -1 }).lean();
+  if (!items.length) return [];
+
+  const perItem = items.map((p) => ({
     sourceType: 'portfolio',
     sourceId: p._id,
     title: p.title,
     url: `/portfolio`,
     text: joinLines([
-      `Project: ${p.title} (${p.category})`,
+      // "portfolio"/"case study" wording is here on purpose: without it a chunk
+      // describing one project never matches a query about the collection
+      // ("show me your portfolio"), and the projects stay invisible.
+      `Portfolio project / case study: ${p.title} (${p.category})`,
       p.client ? `Client: ${p.client}.` : '',
       p.description,
       p.technologies?.length ? `Built with: ${p.technologies.join(', ')}.` : '',
@@ -101,6 +106,34 @@ const buildPortfolio = async () => {
         : '',
     ]),
   }));
+
+  // Aggregate — the chunk that actually answers "show me your portfolio" and
+  // "what projects have you done?". Individual project chunks describe one
+  // project each and score poorly against questions about the whole body of
+  // work; see the team roster note for the same reasoning.
+  const summary = {
+    sourceType: 'portfolio',
+    sourceId: null,
+    sourceKey: 'portfolio-list',
+    title: 'Our work',
+    url: '/portfolio',
+    text: joinLines([
+      `Maurisys portfolio — recent projects and case studies. We have ${items.length} project${
+        items.length === 1 ? '' : 's'
+      } featured in our portfolio:`,
+      items
+        .map(
+          (p) =>
+            `- ${p.title} (${p.category})${p.client ? ` for ${p.client}` : ''}${
+              p.technologies?.length ? `, built with ${p.technologies.join(', ')}` : ''
+            }`
+        )
+        .join('\n'),
+      'The full portfolio with images is at /portfolio.',
+    ]),
+  };
+
+  return [summary, ...perItem];
 };
 
 const buildBlogs = async () => {
