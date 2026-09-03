@@ -80,7 +80,8 @@ safeUse("/api/contact", () => require("./routes/contactRoutes"));
 // safeUse('/api/plans', () => require('./routes/planRoutes'));
 safeUse("/api/reviews", () => require("./routes/reviewRoutes"));
 safeUse("/api/upload", () => require("./routes/uploadRoutes"));
-safeUse("/api/team", () => require("./routes/teamRoutes"))
+safeUse("/api/team", () => require("./routes/teamRoutes"));
+safeUse("/api/partners", () => require("./routes/partnerRoutes"));
 
 // 404 handler
 app.use((req, res) => {
