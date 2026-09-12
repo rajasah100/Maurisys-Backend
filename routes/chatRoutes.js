@@ -14,6 +14,10 @@ const { rateLimit } = require('../middleware/rateLimit');
  *
  * If you enable billing on the Google project, raise GLOBAL_PER_MINUTE first —
  * it is the binding constraint, not the per-IP numbers.
+ *
+ * These numbers assume Gemini. If LLM_PROVIDER points chat at another vendor
+ * (services/rag/chatModel.js), recompute them against that vendor's quota
+ * before deploying — the per-minute global limiter below is sized for 15 rpm.
  */
 
 // --- per visitor ---

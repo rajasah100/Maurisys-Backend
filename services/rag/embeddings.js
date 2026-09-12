@@ -26,7 +26,9 @@ let client;
 const getEmbeddings = () => {
   if (!process.env.GOOGLE_API_KEY) {
     throw new Error(
-      'GOOGLE_API_KEY is not set — required for embeddings and chat.'
+      'GOOGLE_API_KEY is not set — required for embeddings. Embeddings stay ' +
+        'on Gemini even when LLM_PROVIDER points chat elsewhere, because the ' +
+        'vector dimension is fixed by the Atlas index.'
     );
   }
   if (!client) {

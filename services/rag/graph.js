@@ -1,22 +1,30 @@
-const { ChatGoogleGenerativeAI } = require('@langchain/google-genai');
+const { getLLM, CHAT_MODEL } = require('./chatModel');
 const { StateGraph, Annotation, START, END } = require('@langchain/langgraph');
 const { search } = require('./vectorStore');
 const { computeQuote } = require('../quote/computeQuote');
 const { buildExtractionPrompt, parseExtraction } = require('../quote/extract');
 const { captureLead } = require('../quote/captureLead');
+const { precheck } = require('./scope');
 const {
   ASSISTANT_SYSTEM,
   CONDENSE_SYSTEM,
   NO_CONTEXT_FALLBACK,
+  OUT_OF_SCOPE_REPLY,
+  INJECTION_REPLY,
   buildContextBlock,
 } = require('./prompts');
 
 /**
  * The site assistant's graph.
  *
- *                    ┌─ question ─> condense -> retrieve -> generate
- *   START -> triage ─┤
- *                    └─ quote ────> (askFollowUp | computeQuote -> presentQuote)
+ *                                 ┌─ question ─> condense -> retrieve -> generate
+ *   START -> guard ─> triage ──────┼─ quote ────> (askFollowUp | computeQuote -> presentQuote)
+ *              │                   └─ offtopic ─> refuse
+ *              └─ blocked ───────────────────────> refuse
+ *
+ * SCOPE: `guard` (regex, 0 calls) and the "offtopic" branch of `triage` keep
+ * the bot on Maurisys business. Both end at a fixed refusal string — see
+ * services/rag/scope.js for why the refusal is never model-written.
  *
  * BUDGET: at most 2 model calls per message. Gemini's free tier allows 15
  * requests/minute for the whole project, so a third call per turn cuts the
@@ -26,27 +34,13 @@ const {
  * the ceiling — and update the global rate limit in routes/chatRoutes.js if
  * the per-message cost changes.
  *
+ * That ceiling is Gemini's. The chat model is pluggable (see ./chatModel.js);
+ * if you point LLM_PROVIDER at another vendor, re-derive the limits in
+ * routes/chatRoutes.js from ITS quota — they are not portable.
+ *
  * SAFETY: the model picks a category and quantity; it never computes a price.
  * computeQuote() does the arithmetic in code from admin-editable rows.
  */
-
-const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-flash-lite';
-
-let llm;
-const getLLM = () => {
-  if (!process.env.GOOGLE_API_KEY) {
-    throw new Error('GOOGLE_API_KEY is not set');
-  }
-  if (!llm) {
-    llm = new ChatGoogleGenerativeAI({
-      apiKey: process.env.GOOGLE_API_KEY,
-      model: CHAT_MODEL,
-      temperature: 0.2, // grounded answers, not creative ones
-      maxOutputTokens: 1024,
-    });
-  }
-  return llm;
-};
 
 const textOf = (res) =>
   typeof res.content === 'string'
@@ -57,6 +51,7 @@ const State = Annotation.Root({
   question: Annotation(),
   history: Annotation({ default: () => [] }),
   intent: Annotation({ default: () => 'question' }),
+  blockedReason: Annotation({ default: () => null }),
   extraction: Annotation({ default: () => null }),
   standaloneQuestion: Annotation(),
   docs: Annotation({ default: () => [] }),
@@ -65,6 +60,23 @@ const State = Annotation.Root({
   lastQuote: Annotation({ default: () => null }),
   leadCaptured: Annotation({ default: () => false }),
   answer: Annotation(),
+});
+
+/**
+ * Layer 1 of the scope gate: pattern-matched refusal with no model call.
+ * Deliberately narrow — see services/rag/scope.js.
+ */
+const guard = async (state) => {
+  const { blocked, reason } = precheck(state.question);
+  return blocked ? { intent: 'offtopic', blockedReason: reason } : {};
+};
+
+/** Fixed refusal. Ends the turn; nothing downstream runs. */
+const refuse = async (state) => ({
+  answer:
+    state.blockedReason === 'injection' ? INJECTION_REPLY : OUT_OF_SCOPE_REPLY,
+  relevant: false,
+  docs: [],
 });
 
 /**
@@ -140,12 +152,20 @@ const generate = async (state) => {
       content: `${buildContextBlock(state.docs)}\n\nQuestion: ${state.question}`,
     },
   ]);
-  const answer = textOf(res).trim();
+  const raw = textOf(res).trim();
 
-  // The model was told to decline when context doesn't cover the question.
-  // Detect that so we don't attach "sources" to a non-answer.
+  // Whether the model answered or declined decides if we attach "sources", so
+  // it has to be read reliably. The prompt asks for an explicit [[NO_ANSWER]]
+  // marker: phrasing varies run to run ("I cannot provide medical advice" vs
+  // "I cannot assist with medical questions"), and sniffing for phrases
+  // silently mislabelled refusals as grounded answers, citing six irrelevant
+  // pages under them. The regex is kept only as a fallback for a model that
+  // ignores the marker — the marker is the contract.
+  const marked = /\[\[NO_ANSWER\]\]/i.test(raw);
+  const answer = raw.replace(/\s*\[\[NO_ANSWER\]\]\s*/gi, ' ').trim();
   const declined =
-    /don'?t have that|do not have that|couldn'?t find|can'?t help with that|cannot provide|do not have access|don'?t have access/i.test(
+    marked ||
+    /don'?t have that|do not have that|couldn'?t find|can'?t help|cannot (provide|assist|help)|do not have access|don'?t have access|only help with|outside (of )?(my|the) scope/i.test(
       answer
     );
   return { answer, relevant: !declined };
@@ -227,6 +247,8 @@ const captureLeadNode = async (state) => {
 // --- wiring ------------------------------------------------------------
 
 const workflow = new StateGraph(State)
+  .addNode('guard', guard)
+  .addNode('refuse', refuse)
   .addNode('triage', triage)
   .addNode('condense', condense)
   .addNode('retrieve', retrieve)
@@ -234,12 +256,19 @@ const workflow = new StateGraph(State)
   .addNode('askFollowUp', askFollowUp)
   .addNode('buildQuote', quoteNode)
   .addNode('captureLead', captureLeadNode)
-  .addEdge(START, 'triage')
+  .addEdge(START, 'guard')
+  .addConditionalEdges(
+    'guard',
+    (s) => (s.intent === 'offtopic' ? 'refuse' : 'triage'),
+    { refuse: 'refuse', triage: 'triage' }
+  )
   .addConditionalEdges(
     'triage',
     (s) => {
       // Details offered mid-conversation take priority over anything else —
       // a visitor who has just typed their email is done browsing.
+      // Off-topic short-circuits everything: no retrieval, no second call.
+      if (s.intent === 'offtopic') return 'refuse';
       const email = s.extraction?.contact?.email;
       if (email && !s.leadCaptured) return 'captureLead';
       if (s.intent !== 'quote') return 'condense';
@@ -253,10 +282,12 @@ const workflow = new StateGraph(State)
       askFollowUp: 'askFollowUp',
       buildQuote: 'buildQuote',
       captureLead: 'captureLead',
+      refuse: 'refuse',
     }
   )
   .addEdge('condense', 'retrieve')
   .addEdge('retrieve', 'generate')
+  .addEdge('refuse', END)
   .addEdge('generate', END)
   .addEdge('askFollowUp', END)
   .addEdge('buildQuote', END)
